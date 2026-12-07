@@ -9,7 +9,7 @@ An end-to-end NSE/BSE quantitative research and trading-signal terminal that com
 - **Valuation-Based Exits**: `TRAIL arms` (at 1x stop distance) for Undervalued longs and Overvalued shorts; `FIXED TP (5D/2.5R)` for Fair Value setups.
 - **Strongest-First Capital Allocation**: Two-pass portfolio sizing against `TOTAL_CAPITAL` (`₹1,00,000.00` default), funding the highest-conviction signals first.
 - **Rich Terminal UI**: Responsive `rich` dashboard with Indian rupee grouping, market/freshness status, top 10 recommendations, open positions, valuation buckets, indicator snapshot, volume pulse, and risk summary.
-- **Interactive Web Dashboard**: Vanilla HTML/CSS/JS Bloomberg-style terminal (`F1`–`F5` views, custom dark symbol search, sortable/filterable signals, CSV export, and TradingView/Chart.js visuals).
+- **Interactive Web Dashboard**: Vanilla HTML/CSS/JS Bloomberg-style terminal with Overview, All Stocks, Signals, Positions, Volume, and Method views; searchable stock details, sortable/filterable signals, CSV export, and TradingView/Chart.js visuals.
 
 ## Architecture
 
@@ -110,10 +110,12 @@ python serve_dashboard.py
 - **Short-selling in India**: Retail positional shorting in cash equities is restricted in India (intraday MIS or F&O segment required for non-F&O names).
 - **Overnight gaps**: Stop-loss and limit-trigger assumptions can experience slippage on gap opens.
 - **No sector cap**: Strongest-first capital allocation does not enforce sector diversification limits.
-- **DCF default to Fair Value**: DCF not applicable (negative free cash flow, banks) defaults to Fair Value and gets `+12` points.
+- **DCF applicability**: DCF not applicable (negative free cash flow, banks, or missing fundamentals) is shown explicitly and contributes no valuation points.
 - **LSTM status**: Random Forest is the active model; an LSTM module exists and `model_comparison.py` can select it, but it has not been benchmarked yet.
 - **No historical backtest**: The forward predictor extrapolates 5-day prices only.
 - **Price cap constraint**: With `₹1,00,000` capital and a `5%` position cap, stocks priced above `₹5,000` can never be funded.
+- **All Stocks ledger**: The web dashboard exposes every discovered stock, including insufficient-data and partial-analysis statuses; detailed price history is loaded only when a stock is opened.
+- **Short signals**: SELL recommendations are hypothetical short signals and are not treated as executable funded positions.
 
 ## Team & Guide
 

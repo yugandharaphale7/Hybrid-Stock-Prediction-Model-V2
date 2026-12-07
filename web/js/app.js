@@ -16,7 +16,7 @@ const state = {
 const TAB_LABELS = {
   undervalued: "Undervalued",
   fair_value_computed: "Fair Value (DCF computed)",
-  no_dcf: "No DCF (default Fair Value)",
+  no_dcf: "DCF Not Applicable",
   overvalued: "Overvalued",
 };
 
@@ -107,6 +107,7 @@ function switchView(viewName) {
 }
 
 function allSignalsFlat() {
+  if (state.data?.all_signals) return state.data.all_signals;
   if (!state.data?.signals) return [];
   const s = state.data.signals;
   return [...(s.undervalued || []), ...(s.fair_value || []), ...(s.overvalued || [])];
@@ -127,9 +128,33 @@ function findSignalOrRec(sym) {
   const sig = allSignalsFlat().find((x) => x.symbol.toUpperCase() === q);
   const rec = (state.data?.recommendations || []).find((x) => x.symbol.toUpperCase() === q);
   const pos = (state.data?.positions || []).find((x) => x.symbol.toUpperCase() === q);
-  if (sig || rec || pos) return { sig, rec, pos };
+  const stock = (state.data?.all_stocks || []).find((x) => String(x.symbol).toUpperCase() === q);
+  if (sig || rec || pos || stock) return { sig, rec, pos, stock };
   const partial = allSignalsFlat().find((x) => x.symbol.toUpperCase().includes(q));
-  return partial ? { sig: partial, rec: null, pos: null } : null;
+  return partial ? { sig: partial, rec: null, pos: null, stock: null } : null;
+}
+
+function renderAllStocks() {
+  const rows = state.data?.all_stocks || [];
+  const q = (document.getElementById("all-stocks-search")?.value || "").trim().toLowerCase();
+  const action = document.getElementById("all-stocks-action")?.value || "ALL";
+  const status = document.getElementById("all-stocks-status")?.value || "ALL";
+  const list = rows.filter((s) => {
+    const matchesQuery = !q || String(s.symbol || "").toLowerCase().includes(q) || String(s.company || "").toLowerCase().includes(q);
+    const matchesAction = action === "ALL" || s.action === action || s.signal === action;
+    const matchesStatus = status === "ALL" || s.status === status;
+    return matchesQuery && matchesAction && matchesStatus;
+  });
+  const tbody = document.querySelector("#all-stocks-table tbody");
+  if (!tbody) return;
+  document.getElementById("all-stocks-count").textContent = `Showing ${list.length} of ${rows.length} discovered stocks`;
+  tbody.innerHTML = list.length ? list.map((s) => {
+    const cls = s.action === "BUY" ? "green" : s.action === "SELL" ? "red" : "amber";
+    const statuses = s.analysis_status || {};
+    const coverage = s.coverage == null ? "--" : `${s.coverage}/5`;
+    return `<tr data-sym="${esc(s.symbol)}"><td><span class="sym-link">${esc(s.symbol)}</span></td><td class="dim">${esc(s.company || s.symbol)}</td><td>${esc(s.status || "--")}</td><td class="${cls}"><strong>${esc(s.action || s.signal || "HOLD")}</strong></td><td class="num">${fmtCur(s.price)}</td><td>${coverage}</td><td>${esc(statuses.ml || s.ml_status || "--")}</td><td>${esc(statuses.dcf || s.dcf_status || "--")}</td></tr>`;
+  }).join("") : `<tr><td colspan="8" class="empty-cell">No stocks match the current filters.</td></tr>`;
+  tbody.querySelectorAll("tr[data-sym]").forEach((tr) => tr.addEventListener("click", () => openDetail(tr.dataset.sym)));
 }
 
 function renderHeader() {
@@ -173,18 +198,20 @@ function renderOverview() {
   const covPct = univ > 0 ? ((fundAvail / univ) * 100).toFixed(2) : "0.00";
   const scanned = meta.scanned_count || 0;
   const dcfComp = meta.dcf_computed ?? 0;
-  const breadth = Number(market.breadth ?? 0);
+  const breadth = market.breadth == null ? null : Number(market.breadth);
+  const coverage = meta.coverage || {};
+  const scanStats = meta.scan_stats || {};
 
   safeRun("Overview KPIs", () => {
     document.getElementById("kpi-grid").innerHTML = `
     <div class="kpi-card">
       <div class="kpi-lbl">India VIX</div>
-      <div class="kpi-val ${market.vix > 18 ? "red" : market.vix > 15 ? "amber" : "green"}">${Number(market.vix ?? 0).toFixed(1)}</div>
+      <div class="kpi-val ${market.vix == null ? "dim" : market.vix > 18 ? "red" : market.vix > 15 ? "amber" : "green"}">${market.vix == null ? "Unavailable" : Number(market.vix).toFixed(1)}</div>
     </div>
     <div class="kpi-card">
       <div class="kpi-lbl">Market Breadth</div>
-      <div class="kpi-val ${breadth >= 60 ? "green" : breadth >= 40 ? "amber" : "red"}">${breadth.toFixed(1)}%</div>
-      <div class="kpi-bar"><div style="width:${Math.min(100, Math.max(0, breadth))}%"></div></div>
+      <div class="kpi-val ${breadth == null ? "dim" : breadth >= 60 ? "green" : breadth >= 40 ? "amber" : "red"}">${breadth == null ? "Unavailable" : `${breadth.toFixed(1)}%`}</div>
+      <div class="kpi-bar"><div style="width:${breadth == null ? 0 : Math.min(100, Math.max(0, breadth))}%"></div></div>
     </div>
     <div class="kpi-card">
       <div class="kpi-lbl">Trend Regime</div>
@@ -205,6 +232,16 @@ function renderOverview() {
     <div class="kpi-card">
       <div class="kpi-lbl">Stocks Scanned</div>
       <div class="kpi-val">${scanned.toLocaleString()} / ${univ.toLocaleString()}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-lbl">Analytical Coverage</div>
+      <div class="kpi-val">ML ${Number(coverage.ml ?? 0).toLocaleString()} | DCF ${Number(coverage.dcf ?? 0).toLocaleString()}</div>
+      <div class="dim">Technical ${Number(coverage.technical ?? 0).toLocaleString()}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-lbl">Scan Status</div>
+      <div class="kpi-val">Processed ${Number(scanStats.processed ?? scanned).toLocaleString()}</div>
+      <div class="dim">Partial ${Number(scanStats.partial ?? 0).toLocaleString()} | Failed ${Number(scanStats.failed ?? 0).toLocaleString()}</div>
     </div>
   `;
   }, "kpi-grid");
@@ -552,7 +589,8 @@ async function openDetail(symbol) {
   const sig = found?.sig;
   const rec = found?.rec;
   const pos = found?.pos;
-  const metaSrc = sig || rec || pos || {};
+  const stock = found?.stock;
+  const metaSrc = sig || rec || pos || stock || {};
 
   const drawer = document.getElementById("detail-drawer");
   drawer.classList.remove("hidden");
@@ -646,7 +684,7 @@ async function openDetail(symbol) {
   rsiBox.innerHTML = "";
   if (typeof window.LightweightCharts === "undefined" || !priceJson) {
     fb.classList.remove("hidden");
-    fb.textContent = !priceJson ? `Price history not exported for ${sym} (top 250 signals + positions).` : "Lightweight Charts CDN unavailable.";
+    fb.textContent = !priceJson ? `Price history is unavailable for ${sym}.` : "Lightweight Charts CDN unavailable.";
     return;
   }
   fb.classList.add("hidden");
@@ -758,6 +796,10 @@ function bindEvents() {
   document.getElementById("signal-search").addEventListener("input", (e) => {
     state.searchQuery = e.target.value;
     renderSignals();
+  });
+  ["all-stocks-search", "all-stocks-action", "all-stocks-status"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("input", renderAllStocks);
+    document.getElementById(id)?.addEventListener("change", renderAllStocks);
   });
   document.querySelectorAll("#signals-table th[data-sort]").forEach((th) =>
     th.addEventListener("click", () => {
@@ -906,6 +948,7 @@ async function init(url = `data/dashboard.json?v=${Date.now()}`) {
   document.getElementById("missing-banner")?.classList.add("hidden");
   safeRun("renderHeader", renderHeader);
   safeRun("renderOverview", renderOverview);
+  safeRun("renderAllStocks", renderAllStocks);
   safeRun("renderSignals", renderSignals);
   safeRun("renderPositions", renderPositions);
   safeRun("renderVolume", renderVolume);

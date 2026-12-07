@@ -6,334 +6,86 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 import pandas as pd
 
-
 IST = timezone(timedelta(hours=5, minutes=30))
 
 
 def _sanitize(obj):
-    """Recursively convert numpy types and replace NaN/Inf with None for strict JSON."""
-    if obj is None:
-        return None
-    if isinstance(obj, (bool, np.bool_)):
-        return bool(obj)
-    if isinstance(obj, (int, np.integer)):
-        return int(obj)
+    if obj is None: return None
+    if isinstance(obj, (bool, np.bool_)): return bool(obj)
+    if isinstance(obj, (int, np.integer)): return int(obj)
     if isinstance(obj, (float, np.floating)):
-        val = float(obj)
-        return val if math.isfinite(val) else None
-    if isinstance(obj, str):
-        return obj
-    if isinstance(obj, dict):
-        return {str(k): _sanitize(v) for k, v in obj.items()}
-    if isinstance(obj, (list, tuple)):
-        return [_sanitize(v) for v in obj]
+        value = float(obj); return value if math.isfinite(value) else None
+    if isinstance(obj, str): return obj
+    if isinstance(obj, dict): return {str(k): _sanitize(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)): return [_sanitize(v) for v in obj]
     return str(obj)
 
 
-def _load_stock_metadata(csv_path="all_stocks.csv"):
-    """Load symbol -> (company_name, exchange) mapping from all_stocks.csv."""
-    meta = {}
-    if not os.path.exists(csv_path):
-        return meta
+def _load_stock_metadata(csv_path):
+    result = {}
     try:
-        df = pd.read_csv(csv_path, dtype=str)
-        for _, row in df.iterrows():
+        for _, row in pd.read_csv(csv_path, dtype=str).iterrows():
             ticker = str(row.get("yf_ticker", "")).strip()
-            if not ticker or ticker == "nan":
-                continue
-            name = str(row.get("Company Name", "")).strip()
-            exch = str(row.get("Primary Exchange", "")).strip()
-            meta[ticker] = (
-                name if name and name != "nan" else ticker,
-                exch if exch and exch != "nan" else ("BSE" if ticker.endswith(".BO") else "NSE"),
-            )
+            if ticker and ticker != "nan":
+                result[ticker] = (str(row.get("Company Name", ticker)), str(row.get("Primary Exchange", "NSE")))
     except Exception:
         pass
-    return meta
+    return result
 
 
-def _compute_rsi14(close_series):
-    delta = close_series.diff()
-    gain = delta.clip(lower=0.0)
-    loss = -delta.clip(upper=0.0)
-    avg_gain = gain.ewm(alpha=1.0 / 14.0, min_periods=14, adjust=False).mean()
-    avg_loss = loss.ewm(alpha=1.0 / 14.0, min_periods=14, adjust=False).mean()
-    rs = avg_gain / avg_loss.replace(0.0, np.nan)
-    rsi = 100.0 - (100.0 / (1.0 + rs))
-    # When avg_loss == 0 and avg_gain > 0, RSI is 100; when both 0, 50
-    rsi = rsi.where(avg_loss != 0.0, np.where(avg_gain > 0.0, 100.0, 50.0))
-    return rsi
+def _compute_rsi14(close):
+    delta = close.diff(); gain = delta.clip(lower=0); loss = -delta.clip(upper=0)
+    avg_gain = gain.ewm(alpha=1/14, min_periods=14, adjust=False).mean(); avg_loss = loss.ewm(alpha=1/14, min_periods=14, adjust=False).mean()
+    rs = avg_gain / avg_loss.replace(0, np.nan)
+    return (100 - 100/(1+rs)).where(avg_loss != 0, np.where(avg_gain > 0, 100, 50))
 
 
 def _export_price_json(symbol, ohlcv_dir, prices_dir):
-    csv_path = os.path.join(ohlcv_dir, f"{symbol}.csv")
-    if not os.path.exists(csv_path):
-        return False
+    path = os.path.join(ohlcv_dir, f"{symbol}.csv")
+    if not os.path.exists(path): return False
     try:
-        raw = pd.read_csv(csv_path, index_col=0)
-        if "Close" not in raw.columns:
-            return False
-        df = raw.copy()
-        df["Close"] = pd.to_numeric(df["Close"], errors="coerce")
-        df = df.dropna(subset=["Close"])
-        if df.empty:
-            return False
-
-        close = df["Close"].astype(float)
-        open_s = pd.to_numeric(df["Open"], errors="coerce").fillna(close) if "Open" in df.columns else close
-        high_s = pd.to_numeric(df["High"], errors="coerce").fillna(close) if "High" in df.columns else close
-        low_s = pd.to_numeric(df["Low"], errors="coerce").fillna(close) if "Low" in df.columns else close
-        vol_s = pd.to_numeric(df["Volume"], errors="coerce").fillna(0) if "Volume" in df.columns else pd.Series(0, index=df.index)
-
-        sma20 = close.rolling(20).mean()
-        sma50 = close.rolling(50).mean()
-        rsi14 = _compute_rsi14(close)
-
-        tail_idx = df.index[-250:]
-        payload = {
-            "symbol": symbol,
-            "dates": [str(d)[:10] for d in tail_idx],
-            "open": [_sanitize(round(v, 2)) for v in open_s.loc[tail_idx].tolist()],
-            "high": [_sanitize(round(v, 2)) for v in high_s.loc[tail_idx].tolist()],
-            "low": [_sanitize(round(v, 2)) for v in low_s.loc[tail_idx].tolist()],
-            "close": [_sanitize(round(v, 2)) for v in close.loc[tail_idx].tolist()],
-            "volume": [int(v) if math.isfinite(v) else 0 for v in vol_s.loc[tail_idx].tolist()],
-            "sma20": [_sanitize(round(v, 2)) for v in sma20.loc[tail_idx].tolist()],
-            "sma50": [_sanitize(round(v, 2)) for v in sma50.loc[tail_idx].tolist()],
-            "rsi14": [_sanitize(round(v, 2)) for v in rsi14.loc[tail_idx].tolist()],
-        }
-
-        out_path = os.path.join(prices_dir, f"{symbol}.json")
-        with open(out_path, "w", encoding="utf-8") as f:
-            json.dump(payload, f, separators=(",", ":"))
+        raw = pd.read_csv(path, index_col=0); close = pd.to_numeric(raw["Close"], errors="coerce").dropna()
+        if close.empty: return False
+        def col(name, fill): return pd.to_numeric(raw[name], errors="coerce").reindex(close.index).fillna(fill) if name in raw else pd.Series(fill, index=close.index)
+        open_s, high, low = col("Open", close), col("High", close), col("Low", close)
+        volume = col("Volume", 0)
+        tail = close.index[-250:]; sma20, sma50, rsi = close.rolling(20).mean(), close.rolling(50).mean(), _compute_rsi14(close)
+        payload = {"symbol": symbol, "dates": [str(x)[:10] for x in tail], "open": [_sanitize(round(x,2)) for x in open_s.loc[tail]], "high": [_sanitize(round(x,2)) for x in high.loc[tail]], "low": [_sanitize(round(x,2)) for x in low.loc[tail]], "close": [_sanitize(round(x,2)) for x in close.loc[tail]], "volume": [int(x) if math.isfinite(float(x)) else 0 for x in volume.loc[tail]], "sma20": [_sanitize(round(x,2)) for x in sma20.loc[tail]], "sma50": [_sanitize(round(x,2)) for x in sma50.loc[tail]], "rsi14": [_sanitize(round(x,2)) for x in rsi.loc[tail]]}
+        with open(os.path.join(prices_dir, f"{symbol}.json"), "w", encoding="utf-8") as f: json.dump(payload, f, separators=(",", ":"))
         return True
     except Exception:
         return False
 
 
-def export_dashboard(dashboard_data, candidates=None, out_dir="web/data"):
-    """Export terminal dashboard data and price histories to JSON for the web UI."""
+def export_dashboard(dashboard_data, candidates=None, out_dir=None):
+    project_root = os.path.dirname(os.path.abspath(__file__))
+    out_dir = out_dir or os.path.join(project_root, "web", "data")
+    prices_dir = os.path.join(out_dir, "prices"); os.makedirs(prices_dir, exist_ok=True)
+    metadata = _load_stock_metadata(os.path.join(project_root, "all_stocks.csv"))
+    def meta(symbol): return metadata.get(symbol, (symbol, "BSE" if str(symbol).endswith(".BO") else "NSE"))
+
+    def signal(s):
+        symbol = s.get("symbol", ""); company, exchange = meta(symbol)
+        return {"symbol": symbol, "company": company, "exchange": exchange, "action": s.get("action", "HOLD"), "status": "Available", "price": s.get("price"), "strength": s.get("strength", s.get("score", 0)), "raw_score": s.get("raw_score", 0), "components": s.get("components"), "reason": s.get("reason", ""), "dcf_status": s.get("dcf", s.get("dcf_status", "N/A")), "dcf_applicable": bool(s.get("dcf_applicable", False)), "dcf_state": s.get("dcf_state", "not_applicable"), "intrinsic_value": s.get("intrinsic_value"), "upside_to_dcf": s.get("upside_to_dcf"), "margin_of_safety": s.get("margin_of_safety"), "ml_dir": s.get("ml_dir", "HOLD"), "ml_conf": s.get("ml_conf", 0), "ml_status": s.get("ml_status"), "rsi": s.get("rsi"), "sm": s.get("sm", "Neutral"), "rvol": s.get("rvol", 1), "vol_status": s.get("vol_status", "Unavailable"), "analysis_status": s.get("analysis_status", {}), "coverage": s.get("coverage", 0), "partial": bool(s.get("partial", False)), "exit_rule": s.get("exit_rule"), "entry_type": s.get("entry_type"), "entry_price": s.get("entry_price"), "exit_level": s.get("exit_level"), "stop_loss": s.get("stop_loss"), "funded": bool(s.get("funded", False)), "funded_note": s.get("funded_note"), "unfunded_reason": s.get("unfunded_reason"), "qty": int(s.get("qty", 0) or 0), "allocation": s.get("allocation", 0), "rank": s.get("rank"), "side": "SHORT" if s.get("action") == "SELL" else "LONG" if s.get("action") == "BUY" else "NONE", "position_intent": "HYPOTHETICAL_SHORT_SELL" if s.get("action") == "SELL" else "LONG_ENTRY" if s.get("action") == "BUY" else "NO_POSITION"}
+
+    raw_signals = dashboard_data.get("undervalued_signals", []) + dashboard_data.get("fair_value_signals", []) + dashboard_data.get("overvalued_signals", [])
+    # Deduplicate by symbol while retaining all action types and DCF states.
+    all_signals = [signal(s) for s in {s.get("symbol"): s for s in raw_signals}.values()]
+    all_stocks = []
+    for stock in dashboard_data.get("all_stocks", []):
+        symbol = stock.get("symbol", ""); company, exchange = meta(symbol)
+        all_stocks.append({**stock, "company": company, "exchange": exchange, "signal": stock.get("signal", stock.get("action", "HOLD"))})
+    recommendations = [signal(s) for s in dashboard_data.get("recs", [])[:10]]
+    positions = []
+    for p in dashboard_data.get("positions", []):
+        company, exchange = meta(p.get("symbol", "")); positions.append({**p, "company": company, "exchange": exchange, "side": "LONG", "allocation": p.get("alloc", 0)})
+
+    signals_by_dcf = {"undervalued": [s for s in all_signals if s.get("dcf_status") == "Undervalued"], "fair_value": [s for s in all_signals if s.get("dcf_status") in ("Fair Value", "Not Applicable", "Failed")], "overvalued": [s for s in all_signals if s.get("dcf_status") == "Overvalued"]}
+    portfolio = {"capital": dashboard_data.get("capital", 0), "long_deployed": dashboard_data.get("long_deployed", 0), "short_deployed": 0, "remaining": dashboard_data.get("remaining", 0), "longs": len(positions), "shorts": 0, "edge_score": dashboard_data.get("edge_score", 0)}
+    payload = _sanitize({"meta": {"generated_at": datetime.now(IST).isoformat(), "scan_seconds": dashboard_data.get("scan_seconds"), "universe_size": dashboard_data.get("universe_size", 0), "scanned_count": dashboard_data.get("scanned_count", 0), "all_stocks_count": len(all_stocks), "dcf_coverage": dashboard_data.get("dcf_coverage", 0), "dcf_computed": dashboard_data.get("dcf_computed", 0), "dcf_not_applicable": dashboard_data.get("dcf_not_applicable", 0), "funded_count": dashboard_data.get("funded_count", 0), "unfunded_count": dashboard_data.get("unfunded_count", 0), "engine_used": dashboard_data.get("engine_used"), "market_state": dashboard_data.get("market_state"), "holidays": dashboard_data.get("holidays", []), "data_as_of": dashboard_data.get("data_as_of"), "is_stale": dashboard_data.get("is_stale", False), "scan_stats": dashboard_data.get("scan_stats", {}), "coverage": dashboard_data.get("coverage", {})}, "market": {"vix": dashboard_data.get("vix"), "vix_status": "Available" if dashboard_data.get("vix") is not None else "Unavailable", "breadth": dashboard_data.get("breadth"), "trend": next((str(t[0]) for t in dashboard_data.get("tags", []) if "TREND" in str(t[0]).upper() or "RANG" in str(t[0]).upper()), "Unavailable"), "volatility": next((str(t[0]) for t in dashboard_data.get("tags", []) if "VOL" in str(t[0]).upper()), "Unavailable")}, "portfolio": portfolio, "recommendations": recommendations, "positions": positions, "all_stocks": all_stocks, "all_signals": all_signals, "signals": signals_by_dcf, "indicators": dashboard_data.get("indicators", []), "volume_pulse": dashboard_data.get("volume_pulse", [])})
     os.makedirs(out_dir, exist_ok=True)
-    prices_dir = os.path.join(out_dir, "prices")
-    os.makedirs(prices_dir, exist_ok=True)
+    with open(os.path.join(out_dir, "dashboard.json"), "w", encoding="utf-8") as f: json.dump(payload, f, indent=2, allow_nan=False)
 
-    stock_meta = _load_stock_metadata("all_stocks.csv")
-
-    def _meta_for(sym):
-        if sym in stock_meta:
-            return stock_meta[sym]
-        return sym, ("BSE" if str(sym).endswith(".BO") else "NSE")
-
-    tags = dashboard_data.get("tags", [])
-    trend = "N/A"
-    volatility = "N/A"
-    market_open = False
-    for tag in tags:
-        lbl = str(tag[0] if isinstance(tag, (list, tuple)) else tag).upper()
-        if lbl == "LIVE":
-            market_open = True
-        elif "TREND" in lbl or "RANG" in lbl:
-            trend = lbl
-        elif "VOL" in lbl:
-            volatility = lbl
-
-    capital = float(dashboard_data.get("capital", 0) or 0)
-    long_dep = float(dashboard_data.get("long_deployed", 0) or 0)
-    short_dep = float(dashboard_data.get("short_deployed", 0) or 0)
-    remaining = float(dashboard_data.get("remaining", 0) or 0)
-    long_pos = dashboard_data.get("positions", [])
-    short_pos = dashboard_data.get("short_positions", [])
-
-    def _serialize_signal(s):
-        sym = s.get("symbol", "")
-        comp_name, exch = _meta_for(sym)
-        return {
-            "symbol": sym,
-            "company": comp_name,
-            "exchange": exch,
-            "action": s.get("action", "HOLD"),
-            "price": s.get("price"),
-            "strength": s.get("strength", s.get("score", 0)),
-            "raw_score": s.get("raw_score", 0),
-            "components": s.get("components"),
-            "dcf_status": s.get("dcf", "N/A"),
-            "dcf_applicable": bool(s.get("dcf_applicable", False)),
-            "dcf_state": s.get("dcf_state", "not_applicable"),
-            "intrinsic_value": s.get("intrinsic_value"),
-            "upside_to_dcf": s.get("upside_to_dcf"),
-            "margin_of_safety": s.get("margin_of_safety"),
-            "ml_dir": s.get("ml_dir", "NEUTRAL"),
-            "ml_conf": s.get("ml_conf", 0),
-            "rsi": s.get("rsi"),
-            "sm": s.get("sm", "Neutral"),
-            "rvol": s.get("rvol", 1.0),
-            "vol_status": s.get("vol_status", "Normal Volume"),
-            "exit_rule": s.get("exit_rule", "FIXED 5D/2.5R"),
-            "entry_type": s.get("entry_type"),
-            "entry_price": s.get("entry_price"),
-            "exit_level": s.get("exit_level"),
-            "stop_loss": s.get("stop_loss"),
-            "funded": bool(s.get("funded", False)),
-            "funded_note": s.get("funded_note"),
-            "unfunded_reason": s.get("unfunded_reason"),
-            "qty": int(s.get("qty", 0) or 0),
-            "allocation": s.get("allocation", 0),
-            "rank": s.get("rank"),
-        }
-
-    undervalued_list = [_serialize_signal(s) for s in dashboard_data.get("undervalued_signals", [])]
-    fair_list = [_serialize_signal(s) for s in dashboard_data.get("fair_value_signals", [])]
-    overvalued_list = [_serialize_signal(s) for s in dashboard_data.get("overvalued_signals", [])]
-
-    all_positions = []
-    for p in list(long_pos) + list(short_pos):
-        sym = p.get("symbol", "")
-        comp_name, exch = _meta_for(sym)
-        alloc = round(float(p.get("alloc", 0) or 0), 2)
-        all_positions.append({
-            "symbol": sym,
-            "company": comp_name,
-            "exchange": exch,
-            "side": p.get("type", "LONG"),
-            "qty": int(p.get("qty", 0) or 0),
-            "cmp": p.get("cmp", p.get("entry")),
-            "allocation": alloc,
-            "pct_capital": round((alloc / capital * 100.0), 2) if capital > 0 else 0.0,
-            "entry_type": p.get("entry_type"),
-            "entry_price": p.get("entry_price"),
-            "exit_rule": p.get("exit_rule"),
-            "exit_level": p.get("exit_level"),
-            "stop_loss": p.get("stop_loss"),
-            "strength": p.get("strength"),
-        })
-    all_positions.sort(key=lambda x: x["allocation"], reverse=True)
-
-    recommendations = []
-    for r in dashboard_data.get("recs", [])[:10]:
-        sym = r.get("symbol", "")
-        comp_name, exch = _meta_for(sym)
-        recommendations.append({
-            "symbol": sym,
-            "company": comp_name,
-            "exchange": exch,
-            "action": r.get("action"),
-            "qty": int(r.get("qty", 0) or 0),
-            "cmp": r.get("cmp", r.get("price")),
-            "price": r.get("price"),
-            "entry_type": r.get("entry_type"),
-            "entry_price": r.get("entry_price"),
-            "exit_rule": r.get("exit_rule"),
-            "exit_level": r.get("exit_level"),
-            "stop_loss": r.get("stop_loss", r.get("sl")),
-            "strength": r.get("strength", r.get("score")),
-            "reason": r.get("reason", ""),
-            "components": r.get("components"),
-            "dcf_status": r.get("dcf_status"),
-            "dcf_applicable": bool(r.get("dcf_applicable", False)),
-            "intrinsic_value": r.get("intrinsic_value"),
-            "upside_to_dcf": r.get("upside_to_dcf"),
-            "margin_of_safety": r.get("margin_of_safety"),
-        })
-
-    top_vol = sorted(dashboard_data.get("volume_pulse", []), key=lambda x: x.get("rvol", 0), reverse=True)[:20]
-    vol_list = [
-        {
-            "symbol": v.get("symbol", ""),
-            "company": _meta_for(v.get("symbol", ""))[0],
-            "rvol": v.get("rvol", 1.0),
-            "status": v.get("status", "Normal Volume"),
-            "price_up": v.get("price_up"),
-        }
-        for v in top_vol
-    ]
-
-    top_ind = sorted(dashboard_data.get("indicators", []), key=lambda x: x.get("conf", 0), reverse=True)[:30]
-    ind_list = [
-        {
-            "symbol": ind.get("symbol", ""),
-            "company": _meta_for(ind.get("symbol", ""))[0],
-            "rsi": ind.get("rsi"),
-            "dir": ind.get("dir"),
-            "conf": ind.get("conf"),
-            "sm": ind.get("sm"),
-        }
-        for ind in top_ind
-    ]
-
-    payload = _sanitize({
-        "meta": {
-            "generated_at": datetime.now(IST).isoformat(),
-            "scan_seconds": dashboard_data.get("scan_seconds"),
-            "universe_size": dashboard_data.get("universe_size", dashboard_data.get("dcf_total", 0)),
-            "scanned_count": dashboard_data.get("scanned_count", len(dashboard_data.get("indicators", []))),
-            "dcf_coverage": dashboard_data.get("dcf_coverage", 0),
-            "fundamentals_available": dashboard_data.get("fundamentals_available", dashboard_data.get("dcf_coverage", 0)),
-            "dcf_computed": dashboard_data.get("dcf_computed", 0),
-            "dcf_not_applicable": dashboard_data.get("dcf_not_applicable", 0),
-            "funded_count": dashboard_data.get("funded_count", len(all_positions)),
-            "unfunded_count": dashboard_data.get("unfunded_count", 0),
-            "tab_counts": {
-                "undervalued": len(undervalued_list),
-                "fair_value_computed": sum(1 for s in fair_list if s.get("dcf_state") == "computed"),
-                "no_dcf": sum(1 for s in fair_list if s.get("dcf_state") == "not_applicable"),
-                "overvalued": len(overvalued_list),
-            },
-            "engine_used": dashboard_data.get("engine_used", "Random Forest"),
-            "market_state": dashboard_data.get("market_state", "CLOSED - AFTER HOURS"),
-            "holidays": dashboard_data.get("holidays", []),
-            "data_as_of": dashboard_data.get("data_as_of"),
-            "is_stale": bool(dashboard_data.get("is_stale", False)),
-        },
-        "market": {
-            "vix": dashboard_data.get("vix"),
-            "breadth": dashboard_data.get("breadth"),
-            "trend": trend,
-            "volatility": volatility,
-            "market_open": market_open,
-        },
-        "portfolio": {
-            "capital": capital,
-            "long_deployed": long_dep,
-            "short_deployed": short_dep,
-            "remaining": remaining,
-            "longs": len(long_pos),
-            "shorts": len(short_pos),
-            "edge_score": dashboard_data.get("edge_score", 0),
-        },
-        "recommendations": recommendations,
-        "positions": all_positions,
-        "signals": {
-            "undervalued": undervalued_list,
-            "fair_value": fair_list,
-            "overvalued": overvalued_list,
-        },
-        "volume_pulse": vol_list,
-        "indicators": ind_list,
-    })
-
-    dash_path = os.path.join(out_dir, "dashboard.json")
-    try:
-        json_text = json.dumps(payload, indent=2, allow_nan=False)
-        json.loads(json_text)
-        with open(dash_path, "w", encoding="utf-8") as f:
-            f.write(json_text)
-    except Exception as exc:
-        print(f"Warning: dashboard.json validation failed: {exc}")
-
-    # Export price JSONs for recommendations, positions, top 250 signals by strength, and ^NSEI
-    all_sigs_sorted = sorted(
-        undervalued_list + fair_list + overvalued_list,
-        key=lambda s: float(s.get("strength") or 0),
-        reverse=True,
-    )
-    target_symbols = {"^NSEI"}
-    for r in recommendations:
-        target_symbols.add(r["symbol"])
-    for p in all_positions:
-        target_symbols.add(p["symbol"])
-    for s in all_sigs_sorted[:250]:
-        target_symbols.add(s["symbol"])
-
-    ohlcv_dir = "data/ohlcv"
-    for sym in target_symbols:
-        _export_price_json(sym, ohlcv_dir, prices_dir)
+    symbols = {s["symbol"] for s in all_signals} | {"^NSEI"}
+    exported = sum(_export_price_json(symbol, os.path.join(project_root, "data", "ohlcv"), prices_dir) for symbol in symbols)
+    return {"dashboard_path": os.path.join(out_dir, "dashboard.json"), "price_files": exported, "signal_count": len(all_signals), "stock_count": len(all_stocks)}

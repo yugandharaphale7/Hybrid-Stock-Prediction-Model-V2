@@ -290,8 +290,8 @@ class BloombergTerminal:
         banner_panel = Panel(banner_grid, box=banner_box, border_style="cyan", padding=(0, 1))
 
         # ---- b) MARKET STATUS & PORTFOLIO ----
-        vix = data.get("vix", 15.0)
-        breadth = data.get("breadth", 50.0)
+        vix = data.get("vix")
+        breadth = data.get("breadth")
         dcf_have = int(data.get("dcf_coverage", 0) or 0)
         dcf_total = int(data.get("dcf_total", 0) or 0)
         universe_size = int(data.get("universe_size", dcf_total) or 0)
@@ -306,19 +306,22 @@ class BloombergTerminal:
             elif "VOL" in label:
                 vol_str = label
 
-        vix_val = float(vix) if isinstance(vix, (int, float)) else 15.0
-        vix_style = "bold red" if vix_val > 18 else "yellow" if vix_val > 15 else "green"
-        breadth_val = float(breadth) if isinstance(breadth, (int, float)) else 50.0
-        breadth_style = "green" if breadth_val >= 60 else "yellow" if breadth_val >= 40 else "red"
+        vix_val = float(vix) if isinstance(vix, (int, float)) else None
+        vix_style = "bold red" if vix_val is not None and vix_val > 18 else "yellow" if vix_val is not None and vix_val > 15 else "dim"
+        breadth_val = float(breadth) if isinstance(breadth, (int, float)) else None
+        breadth_style = "green" if breadth_val is not None and breadth_val >= 60 else "yellow" if breadth_val is not None and breadth_val >= 40 else "dim"
 
         mkt_tbl = Table.grid(expand=True, padding=(0, 1))
         mkt_tbl.add_column(style="dim", no_wrap=True)
         mkt_tbl.add_column(justify="right")
 
-        mkt_tbl.add_row("India VIX", Text(f"{vix_val:.1f}", style=vix_style))
+        mkt_tbl.add_row("India VIX", Text(f"{vix_val:.1f}" if vix_val is not None else "Unavailable", style=vix_style))
         breadth_cell = Text()
-        breadth_cell.append_text(_bar_text(breadth_val, 14, bar_on, bar_off, breadth_style))
-        breadth_cell.append(f" {breadth_val:.1f}%", style=breadth_style)
+        if breadth_val is None:
+            breadth_cell.append("Unavailable", style="dim")
+        else:
+            breadth_cell.append_text(_bar_text(breadth_val, 14, bar_on, bar_off, breadth_style))
+            breadth_cell.append(f" {breadth_val:.1f}%", style=breadth_style)
         mkt_tbl.add_row("Market Breadth", breadth_cell)
         mkt_tbl.add_row("Trend", Text(trend_str, style=self._tag_style(trend_str)))
         mkt_tbl.add_row("Volatility", Text(vol_str, style=self._tag_style(vol_str)))

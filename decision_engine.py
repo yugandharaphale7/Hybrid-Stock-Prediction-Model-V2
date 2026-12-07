@@ -1,125 +1,74 @@
 class DecisionEngine:
-    # Added sector_bias=0 as an OPTIONAL parameter. Defaults to 0 so main.py doesn't crash.
-    # Added volume_output=None (M8) as OPTIONAL too, so any older caller that
-    # doesn't pass it still works exactly as before.
     def generate_signal(self, ml_output, dcf_output, market_regime, smart_money_output, sector_bias=0, volume_output=None):
         score = 0.0
         reasons = []
-        
-        # 1. ML Score (Max 35 points)
-        ml_dir = ml_output['direction']
-        ml_conf = ml_output['confidence']
-        ml_pts = 0.0
-        if ml_dir == "UP": 
-            ml_pts = 35 * ml_conf
-            score += ml_pts
-            reasons.append(f"ML:UP({int(ml_conf*100)}%)")
-        elif ml_dir == "DOWN": 
-            ml_pts = -35 * ml_conf
-            score += ml_pts
-            reasons.append(f"ML:DOWN({int(ml_conf*100)}%)")
-        else:
-            reasons.append("ML:NEUTRAL")
-        
-        # 2. DCF Score (Max 25 points)
+
+        ml_dir = ml_output.get("direction", "HOLD")
+        ml_conf = float(ml_output.get("confidence", 0) or 0)
+        ml_pts = 35 * ml_conf if ml_dir == "UP" else -35 * ml_conf if ml_dir == "DOWN" else 0.0
+        score += ml_pts
+        reasons.append(f"ML:{ml_dir}({int(ml_conf * 100)}%)")
+
         dcf_pts = 0.0
-        if dcf_output:
-            if dcf_output['status'] == "Undervalued": 
-                dcf_pts = 25.0; score += dcf_pts; reasons.append("DCF:Under")
-            elif dcf_output['status'] == "Fair Value": 
-                dcf_pts = 12.0; score += dcf_pts; reasons.append("DCF:Fair")
-            elif dcf_output['status'] == "Overvalued": 
-                dcf_pts = -25.0; score += dcf_pts; reasons.append("DCF:Over")
+        if dcf_output and dcf_output.get("dcf_applicable") and dcf_output.get("status") in {"Undervalued", "Fair Value", "Overvalued"}:
+            status = dcf_output["status"]
+            dcf_pts = {"Undervalued": 25.0, "Fair Value": 0.0, "Overvalued": -25.0}[status]
+            reasons.append(f"DCF:{'Under' if status == 'Undervalued' else 'Over' if status == 'Overvalued' else 'Fair (neutral)'}")
         else:
-            reasons.append("DCF:N/A")
-            
-        # 3. Regime Score (Max 25 points)
-        trend = market_regime['trend']
-        vol = market_regime['volatility']
-        breadth = market_regime['breadth']
-        
+            reasons.append(f"DCF:{dcf_output.get('status', 'N/A') if dcf_output else 'N/A'}")
+        score += dcf_pts
+
         regime_pts = 0.0
-        if trend == "TRENDING": regime_pts += 12; score += 12
-        else: regime_pts -= 8; score -= 8 
-        
-        if vol == "HIGH VOL": regime_pts -= 15; score -= 15 
-        else: regime_pts += 8; score += 8
-        
-        if breadth > 60: regime_pts += 13; score += 13 
-        elif breadth < 40: regime_pts -= 13; score -= 13
-        reasons.append(f"Breadth:{int(breadth)}%")
-
-        # 4. Smart Money Score (Max 15 points)
-        sm_pts = 0.0
-        if smart_money_output == "Accumulation":
-            sm_pts = 15.0
-            score += sm_pts
-            reasons.append("SM:Accum")
-        elif smart_money_output == "Distribution":
-            sm_pts = -15.0
-            score += sm_pts
-            reasons.append("SM:Distr")
+        trend = market_regime.get("trend", "UNAVAILABLE")
+        vol = market_regime.get("volatility", "UNAVAILABLE")
+        breadth = market_regime.get("breadth")
+        if trend == "TRENDING":
+            regime_pts += 12
+        elif trend == "RANGING":
+            regime_pts -= 8
+        if vol == "HIGH VOL":
+            regime_pts -= 15
+        elif vol == "LOW VOL":
+            regime_pts += 8
+        if isinstance(breadth, (int, float)):
+            if breadth > 60:
+                regime_pts += 13
+            elif breadth < 40:
+                regime_pts -= 13
+            reasons.append(f"Breadth:{breadth:.0f}%")
         else:
-            reasons.append("SM:Neutral")
+            reasons.append("Breadth:N/A")
+        if trend == "UNAVAILABLE" or vol == "UNAVAILABLE":
+            reasons.append("Regime:partial")
+        score += regime_pts
 
-        # 5. Sector Rotation (Max ±5 points) - Only triggers if passed
-        sector_pts = 0.0
-        if sector_bias > 0:
-            sector_pts = 5.0
-            score += sector_pts
-            reasons.append("Sec:Strong")
-        elif sector_bias < 0:
-            sector_pts = -5.0
-            score += sector_pts
-            reasons.append("Sec:Weak")
+        sm_pts = 15.0 if smart_money_output == "Accumulation" else -15.0 if smart_money_output == "Distribution" else 0.0
+        score += sm_pts
+        reasons.append(f"SM:{'Accum' if sm_pts > 0 else 'Distr' if sm_pts < 0 else 'Neutral'}")
 
-        # 6. Volume Confirmation (M8, Max ±10 points) -- distinct from Smart
-        # Money's slow 20-day OBV trend. This checks whether TODAY's volume
-        # is unusual and whether it CONFIRMS or REJECTS today's price move.
-        volume_pts = 0.0
+        sector_pts = 5.0 if sector_bias > 0 else -5.0 if sector_bias < 0 else 0.0
+        score += sector_pts
+        if sector_pts:
+            reasons.append("Sec:Strong" if sector_pts > 0 else "Sec:Weak")
+
+        volume_pts = float((volume_output or {}).get("volume_score", 0) or 0)
+        score += volume_pts
         if volume_output:
-            vscore = volume_output.get('volume_score', 0)
-            volume_pts = float(vscore)
-            score += vscore
-            if vscore > 0:
-                reasons.append(f"Vol:Confirm({volume_output.get('rvol', 1.0)}x)")
-            elif vscore < 0:
-                reasons.append(f"Vol:Reject({volume_output.get('rvol', 1.0)}x)")
-            else:
-                reasons.append(f"Vol:{volume_output.get('status', 'N/A')}")
+            reasons.append(f"Vol:{'Confirm' if volume_pts > 0 else 'Reject' if volume_pts < 0 else volume_output.get('status', 'N/A')}")
         else:
             reasons.append("Vol:N/A")
 
-        strength = min(abs(score) / 100, 1.0)
-        
-        if score > 30: action = "BUY"
-        elif score < -30: action = "SELL"
-        else: action = "HOLD"
-            
-        rsi = ml_output.get('rsi', 50)
+        strength = min(abs(score) / 100.0, 1.0)
+        action = "BUY" if score > 30 else "SELL" if score < -30 else "HOLD"
+        rsi = float(ml_output.get("rsi", 50) or 50)
         if action == "BUY":
-            if rsi < 30: timing = "OVERSOLD BUY"
-            elif rsi > 65: timing = "WAIT FOR DIP"
-            else: timing = "BUY NOW"
+            timing = "OVERSOLD BUY" if rsi < 30 else "WAIT FOR DIP" if rsi > 65 else "BUY NOW"
         elif action == "SELL":
-            if rsi > 70: timing = "OVERBOUGHT SELL"
-            elif rsi < 35: timing = "WAIT FOR BOUNCE"
-            else: timing = "SELL NOW"
+            timing = "OVERBOUGHT SELL" if rsi > 70 else "WAIT FOR BOUNCE" if rsi < 35 else "SELL NOW"
         else:
             timing = "HOLD"
-            
         return {
-            'action': action,
-            'strength': strength,
-            'timing': timing,
-            'reason': " | ".join(reasons),
-            'raw_score': score,
-            'components': {
-                'ml': ml_pts,
-                'dcf': dcf_pts,
-                'regime': regime_pts,
-                'smart_money': sm_pts,
-                'volume': volume_pts,
-                'sector': sector_pts,
-            },
+            "action": action, "strength": strength, "timing": timing,
+            "reason": " | ".join(reasons), "raw_score": score,
+            "components": {"ml": ml_pts, "dcf": dcf_pts, "regime": regime_pts, "smart_money": sm_pts, "volume": volume_pts, "sector": sector_pts},
         }

@@ -38,6 +38,7 @@
       </div>
       <nav class="fn-nav" aria-label="Primary views">
         <button class="fn-btn active" data-view="overview"><kbd>F1</kbd> Overview</button>
+        <button class="fn-btn" data-view="all-stocks">All Stocks</button>
         <button class="fn-btn" data-view="signals"><kbd>F2</kbd> Signals</button>
         <button class="fn-btn" data-view="positions"><kbd>F3</kbd> Positions</button>
         <button class="fn-btn" data-view="volume"><kbd>F4</kbd> Volume</button>
@@ -103,6 +104,22 @@
       </div>
     </section>
 
+    <!-- ALL SCANNED STOCKS -->
+    <section id="view-all-stocks" class="view">
+      <div class="panel">
+        <div class="panel-hdr signals-toolbar">
+          <span>ALL SCANNED STOCKS</span>
+          <input id="all-stocks-search" type="text" class="search-input" placeholder="Search symbol or company..." />
+          <select id="all-stocks-action" class="search-input"><option value="ALL">All signals</option><option value="BUY">BUY</option><option value="SELL">SELL</option><option value="HOLD">HOLD</option></select>
+          <select id="all-stocks-status" class="search-input"><option value="ALL">All statuses</option><option value="Successfully Processed">Processed</option><option value="Partially Processed">Partial</option><option value="Insufficient Data">Insufficient data</option><option value="Failed">Failed</option></select>
+        </div>
+        <div class="legend-bar"><span id="all-stocks-count" class="dim"></span><span class="dim">Detailed history loads when a stock is opened.</span></div>
+        <div class="table-scroll">
+          <table class="data-table" id="all-stocks-table"><thead><tr><th>Symbol</th><th>Company</th><th>Status</th><th>Signal</th><th class="num">Price</th><th>Coverage</th><th>ML</th><th>DCF</th></tr></thead><tbody></tbody></table>
+        </div>
+      </div>
+    </section>
+
     <!-- F2: SIGNALS -->
     <section id="view-signals" class="view">
       <div class="panel">
@@ -110,7 +127,7 @@
           <div class="tab-group" id="bucket-tabs">
             <button class="tab-btn active" data-bucket="undervalued">Undervalued <span class="cnt" id="cnt-under">0</span></button>
             <button class="tab-btn" data-bucket="fair_value_computed">Fair Value (DCF computed) <span class="cnt" id="cnt-fair-comp">0</span></button>
-            <button class="tab-btn" data-bucket="no_dcf">No DCF (default Fair Value) <span class="cnt" id="cnt-no-dcf">0</span></button>
+            <button class="tab-btn" data-bucket="no_dcf">DCF Not Applicable <span class="cnt" id="cnt-no-dcf">0</span></button>
             <button class="tab-btn" data-bucket="overvalued">Overvalued <span class="cnt" id="cnt-over">0</span></button>
           </div>
           <div class="filter-group" id="signal-filters">
