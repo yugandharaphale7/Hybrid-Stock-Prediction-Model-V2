@@ -1,0 +1,2 @@
+# Optional LSTM engine (requires Python 3.9 - 3.12)
+tensorflow

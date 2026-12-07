@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HYBRID STOCK PREDICTION MODEL // TERMINAL</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css?v=202612061035" />
+  <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" defer></script>
+  <script type="module" src="js/app.js?v=202612061035"></script>
+</head>
+<body>
+  <header class="top-header">
+    <div class="brand-row">
+      <div class="brand-left">
+        <span class="brand-title">HYBRID STOCK PREDICTION MODEL</span>
+        <span class="brand-sub">NSE / BSE SIGNAL TERMINAL</span>
+        <span id="market-badge" class="badge badge-closed">[CLOSED]</span>
+        <span id="stale-badge" class="badge badge-closed hidden">STALE DATA - run import_data.py</span>
+      </div>
+      <div class="brand-right">
+        <span class="meta-item">IST: <strong id="ist-clock">--:--:--</strong></span>
+        <span class="meta-item">PRICES AS OF: <strong id="prices-as-of">--</strong></span>
+        <span class="meta-item">LAST SCAN: <strong id="last-scan">--</strong></span>
+      </div>
+    </div>
+    <div class="ticker-wrap" title="Hover to pause">
+      <div id="ticker-tape" class="ticker-tape">Loading market signals...</div>
+    </div>
+    <div class="nav-row">
+      <div class="cmd-wrap">
+        <span class="cmd-prompt">&gt;</span>
+        <input id="cmd-input" type="text" placeholder="Type symbol or company &amp; press Enter (press / to focus)..." autocomplete="off" />
+        <div id="cmd-dropdown" class="cmd-dropdown hidden" role="listbox"></div>
+      </div>
+      <nav class="fn-nav" aria-label="Primary views">
+        <button class="fn-btn active" data-view="overview"><kbd>F1</kbd> Overview</button>
+        <button class="fn-btn" data-view="signals"><kbd>F2</kbd> Signals</button>
+        <button class="fn-btn" data-view="positions"><kbd>F3</kbd> Positions</button>
+        <button class="fn-btn" data-view="volume"><kbd>F4</kbd> Volume</button>
+        <button class="fn-btn" data-view="method"><kbd>F5</kbd> Method</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="app-main" class="app-main">
+    <div id="missing-banner" class="missing-banner hidden">
+      <div class="missing-box">
+        <h2>Dashboard Data Not Found</h2>
+        <p>Run <code>python main.py</code> first to generate <code>web/data/dashboard.json</code>.</p>
+        <button id="load-sample-btn" class="btn-amber">Load Sample Dashboard</button>
+      </div>
+    </div>
+
+    <div id="cdn-warning" class="cdn-warning hidden"></div>
+
+    <!-- F1: OVERVIEW -->
+    <section id="view-overview" class="view active">
+      <div class="kpi-grid" id="kpi-grid"></div>
+      <div class="overview-mid">
+        <div class="panel portfolio-panel">
+          <div class="panel-hdr">PORTFOLIO ALLOCATION</div>
+          <div class="portfolio-body">
+            <div class="donut-wrap">
+              <canvas id="portfolio-donut"></canvas>
+              <div id="donut-fallback" class="chart-fallback hidden"></div>
+            </div>
+            <div id="portfolio-stats" class="portfolio-stats"></div>
+          </div>
+        </div>
+        <div class="panel nifty-panel">
+          <div class="panel-hdr">NIFTY 50 (^NSEI) // 250 TRADING DAYS</div>
+          <div id="nifty-chart" class="chart-box"></div>
+          <div id="nifty-fallback" class="chart-fallback hidden"></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-hdr">
+          <span>TOP 10 TRADE RECOMMENDATIONS</span>
+          <span class="hdr-hint">Click any row for chart &amp; engine breakdown</span>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table" id="recs-table">
+            <thead>
+              <tr>
+                <th class="num">#</th>
+                <th>Action</th>
+                <th>Symbol</th>
+                <th class="num">Qty</th>
+                <th>Entry</th>
+                <th>Exit Rule</th>
+                <th class="num">Stop Loss</th>
+                <th class="num">Score</th>
+                <th>Votes</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- F2: SIGNALS -->
+    <section id="view-signals" class="view">
+      <div class="panel">
+        <div class="panel-hdr signals-toolbar">
+          <div class="tab-group" id="bucket-tabs">
+            <button class="tab-btn active" data-bucket="undervalued">Undervalued <span class="cnt" id="cnt-under">0</span></button>
+            <button class="tab-btn" data-bucket="fair_value_computed">Fair Value (DCF computed) <span class="cnt" id="cnt-fair-comp">0</span></button>
+            <button class="tab-btn" data-bucket="no_dcf">No DCF (default Fair Value) <span class="cnt" id="cnt-no-dcf">0</span></button>
+            <button class="tab-btn" data-bucket="overvalued">Overvalued <span class="cnt" id="cnt-over">0</span></button>
+          </div>
+          <div class="filter-group" id="signal-filters">
+            <button class="chip active" data-filter="ALL">ALL</button>
+            <button class="chip" data-filter="BUY">BUY</button>
+            <button class="chip" data-filter="SELL">SELL</button>
+            <button class="chip" data-filter="FUNDED">FUNDED</button>
+            <button class="chip" data-filter="UNFUNDED">UNFUNDED</button>
+          </div>
+          <input id="signal-search" type="text" class="search-input" placeholder="Search symbol or company..." />
+        </div>
+        <div class="legend-bar">
+          <span><span class="funded-dot">●</span> funded = capital allocated | unfunded = position cap or capital exhausted</span>
+          <span id="signals-count-note" class="dim"></span>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table sortable" id="signals-table">
+            <thead>
+              <tr>
+                <th data-sort="symbol">Symbol</th>
+                <th data-sort="company">Company</th>
+                <th data-sort="action">Signal</th>
+                <th data-sort="price" class="num">Price</th>
+                <th data-sort="strength" class="num">Score</th>
+                <th data-sort="upside_to_dcf" class="num">DCF%</th>
+                <th data-sort="ml_conf">ML</th>
+                <th data-sort="sm">Smart Money</th>
+                <th data-sort="rvol" class="num">Volume</th>
+                <th data-sort="exit_rule">Exit Rule</th>
+                <th data-sort="funded" class="ctr">Funded / Status</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- F3: POSITIONS -->
+    <section id="view-positions" class="view">
+      <div class="panel">
+        <div class="panel-hdr">
+          <span>OPEN POSITIONS</span>
+          <button id="download-csv-btn" class="btn-amber">Download CSV</button>
+        </div>
+        <div class="positions-split">
+          <div class="pos-sub">
+            <h3 class="sub-hdr green">LONG POSITIONS <span id="long-total-badge" class="dim"></span></h3>
+            <div class="table-scroll">
+              <table class="data-table" id="long-pos-table">
+                <thead>
+                  <tr>
+                    <th>Symbol</th>
+                    <th>Side</th>
+                    <th class="num">Qty</th>
+                    <th class="num">CMP</th>
+                    <th class="num">Allocation</th>
+                    <th class="num">% Capital</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+                <tfoot></tfoot>
+              </table>
+            </div>
+          </div>
+          <div class="pos-sub">
+            <h3 class="sub-hdr red">SHORT POSITIONS <span id="short-total-badge" class="dim"></span></h3>
+            <div class="table-scroll">
+              <table class="data-table" id="short-pos-table">
+                <thead>
+                  <tr>
+                    <th>Symbol</th>
+                    <th>Side</th>
+                    <th class="num">Qty</th>
+                    <th class="num">CMP</th>
+                    <th class="num">Allocation</th>
+                    <th class="num">% Capital</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+                <tfoot></tfoot>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- F4: VOLUME -->
+    <section id="view-volume" class="view">
+      <div class="volume-layout">
+        <div class="panel">
+          <div class="panel-hdr">TOP 20 RELATIVE VOLUME (RVOL)</div>
+          <div class="vol-chart-wrap">
+            <canvas id="volume-chart"></canvas>
+            <div id="volume-fallback" class="chart-fallback hidden"></div>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-hdr">VOLUME PULSE TABLE</div>
+          <div class="table-scroll">
+            <table class="data-table" id="volume-table">
+              <thead>
+                <tr>
+                  <th>Symbol</th>
+                  <th>Company</th>
+                  <th class="num">RVOL</th>
+                  <th>Status</th>
+                  <th>Direction</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- F5: METHOD -->
+    <section id="view-method" class="view">
+      <div class="method-grid">
+        <div class="panel">
+          <div class="panel-hdr">1. DCF VALUATION (±25 PTS)</div>
+          <p class="method-txt">5-year Free Cash Flow projection with dynamic WACC anchored to India VIX (11%–13%) and 5% terminal growth. Classifies stocks into Undervalued (&gt;15% MoS), Fair Value, or Overvalued (&lt;-15% MoS). Falls back to <code>dcf_applicable = false</code> when FCF or shares are invalid.</p>
+        </div>
+        <div class="panel">
+          <div class="panel-hdr">2. ML ENGINE (±35 PTS)</div>
+          <p class="method-txt">Per-stock Random Forest trained on technical features &amp; RSI. Outputs directional prediction (<code>UP</code> / <code>DOWN</code> / <code>NEUTRAL</code>) and confidence (0–1), weighted up to ±35 points. Random Forest is the active model; an LSTM module exists and <code>model_comparison.py</code> can select it, but it has not been benchmarked yet.</p>
+        </div>
+        <div class="panel">
+          <div class="panel-hdr">3. SMART MONEY (±15 PTS)</div>
+          <p class="method-txt">20-day On-Balance Volume (OBV) trend vs SMA combined with up-day/down-day volume ratio. Identifies structural Accumulation (+15) or Distribution (-15).</p>
+        </div>
+        <div class="panel">
+          <div class="panel-hdr">4. VOLUME CONFIRMATION (±10 PTS)</div>
+          <p class="method-txt">Today's Relative Volume (RVOL vs 20-day average). High RVOL (&ge;1.5x) adds +10 if confirming an up move or -10 if confirming a down move.</p>
+        </div>
+        <div class="panel">
+          <div class="panel-hdr">5. MARKET REGIME (-36 TO +33 PTS)</div>
+          <p class="method-txt">Nifty 50 SMA50 vs SMA200 (Trending +12 / Ranging -8), India VIX (&gt;18 High Vol -15 / Low Vol +8), and live market breadth (&gt;60% +13 / &lt;40% -13). Sector (+/-5) is implemented but not active.</p>
+        </div>
+        <div class="panel">
+          <div class="panel-hdr">SIGNAL, EXIT &amp; RISK RULES</div>
+          <ul class="method-list">
+            <li><strong>Decision:</strong> BUY if score &gt; +30, SELL if score &lt; -30, else HOLD.</li>
+            <li><strong>Exit Rules:</strong> Undervalued BUY / Overvalued SELL use <code>TRAIL arms</code>: TRAIL arms at 1x the stop distance (the larger of 1.5x ATR or 2% of price); Fair Value uses <code>FIXED TP (5D/2.5R)</code>.</li>
+            <li><strong>Risk Sizing:</strong> 2.0% max risk per trade against <code>TOTAL_CAPITAL</code>, capped at 5%–15% allocation, funded strongest-first in Pass 2.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-hdr">HONEST LIMITATIONS &amp; RISKS</div>
+        <ul class="method-list">
+          <li><strong>Short-selling in India:</strong> Retail positional shorting in cash equities is restricted in India (intraday MIS or F&amp;O segment required for non-F&amp;O names).</li>
+          <li><strong>Overnight gaps:</strong> Stop-loss and limit-trigger assumptions can experience slippage on gap opens.</li>
+          <li><strong>No sector cap:</strong> Strongest-first capital allocation does not enforce sector diversification limits.</li>
+          <li><strong>DCF default to Fair Value:</strong> DCF not applicable (negative free cash flow, banks) defaults to Fair Value and gets +12 points.</li>
+          <li><strong>LSTM status:</strong> LSTM not yet benchmarked against Random Forest.</li>
+          <li><strong>No historical backtest:</strong> The forward predictor extrapolates 5-day prices only.</li>
+          <li><strong>Price cap constraint:</strong> With Rs 1,00,000 capital and a 5% position cap, stocks priced above Rs 5,000 can never be funded.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <!-- SLIDE-IN STOCK DETAIL PANEL -->
+  <aside id="detail-drawer" class="detail-drawer hidden" aria-hidden="true">
+    <div class="detail-hdr">
+      <div>
+        <span id="detail-symbol" class="detail-sym">--</span>
+        <span id="detail-company" class="detail-comp"></span>
+        <span id="detail-exch" class="badge"></span>
+      </div>
+      <button id="detail-close" class="btn-close" title="Close (Esc)">ESC [X]</button>
+    </div>
+    <div id="detail-body" class="detail-body">
+      <div class="detail-charts">
+        <div class="panel">
+          <div class="panel-hdr">PRICE, SMA20 / SMA50 &amp; TRADE LEVELS</div>
+          <div id="detail-candle" class="detail-candle-box"></div>
+          <div id="detail-chart-fallback" class="chart-fallback hidden"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-hdr">RSI (14)</div>
+          <div id="detail-rsi" class="detail-rsi-box"></div>
+        </div>
+      </div>
+      <div class="detail-info-grid">
+        <div class="panel">
+          <div class="panel-hdr">SCORE BREAKDOWN BY ENGINE</div>
+          <div id="detail-score-bar" class="score-bar-wrap"></div>
+          <div id="detail-votes" class="votes-chips"></div>
+          <div id="detail-reason" class="detail-reason"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-hdr">DCF VALUATION &amp; EXECUTION</div>
+          <div id="detail-dcf-block" class="detail-kv"></div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <footer class="app-footer">
+    <span>Educational project - not investment advice</span>
+    <span class="dim">Shortcuts: [F1-F5] Views | [/] Search | [Esc] Close Detail</span>
+  </footer>
+</body>
+</html>

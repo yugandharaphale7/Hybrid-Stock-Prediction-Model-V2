@@ -1,0 +1,27 @@
+# Data & generated outputs
+data/
+web/data/*
+!web/data/sample_dashboard.json
+
+# Backups & local config
+*.bak
+model_config.json
+dcf_diagnosis.txt
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# IDE & OS
+.idea/
+.vscode/
+*.log
+.DS_Store
+Thumbs.db
+.env
+
+.tmp.driveupload/
+
+models/

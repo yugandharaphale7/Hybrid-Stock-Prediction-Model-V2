@@ -1,0 +1,115 @@
+==========================================================================================
+                    SYSTEM ARCHITECTURE FLOWCHART
+==========================================================================================
+
+[PHASE 1: DATA PIPELINE] (Run Once: python import_data.py)
+──────────────────────────────────────────────────────────────────────────────────────────
+  nifty50_constituents.csv
+             │
+             ▼
+      import_data.py
+             │
+             ├──────────────────────┐
+             ▼                      ▼
+   data_fetcher.py        fundamental_fetcher.py
+   (yfinance OHLCV)       (yfinance Financials)
+             │                      │
+             ▼                      ▼
+  data/ohlcv/*.csv      data/fundamentals/*.json
+  (Prices, Volume)      (Balance Sheet, Cashflow)
+
+
+[PHASE 2: THE HYBRID ENGINE CORE] (Used by both Main & Backtester)
+──────────────────────────────────────────────────────────────────────────────────────────
+             ┌─────────────────────────────────────────┐
+             │             INPUT: OHLCV DATA           │
+             └─────────┬───────────────────┬───────────┘
+                       │                   │
+                       ▼                   ▼
+            ┌──────────────────┐  ┌───────────────────┐
+            │   ml_engine.py   │  │smart_money_engine │
+            │  (Random Forest) │  │   (OBV & Volume)  │
+            └────────┬─────────┘  └─────────┬─────────┘
+                     │ UP/DOWN/Conf          │ Accum/Distr
+                     │ RSI                   │
+                     │                       │
+  data/fundamentals/  │                       │
+         .json        │                       │
+             │        │                       │
+             ▼        │                       │
+    ┌────────────────┐│                       │
+    │ dcf_engine.py  ││                       │
+    │ (Intrinsic Val)││                       │
+    └────────┬───────┘│                       │
+             │Under/   │                       │
+             │Fair/Over│                       │
+             └────┬────┴───────────┬───────────┘
+                  │                │
+                  ▼                ▼
+         ┌─────────────────────────────────────┐
+         │        MACRO REGIME FILTER          │
+         │  (Nifty Trend, VIX, Market Breadth) │
+         └───────────────┬─────────────────────┘
+                         │
+                         ▼
+         ┌─────────────────────────────────────┐
+         │       decision_engine.py            │
+         │     (The 100-Point Scoring System)  │
+         │                                     │
+         │  ML (35) + DCF (25) + Regime (25)   │
+         │  + Smart Money (15) + Sector (5)    │
+         └───────────────┬─────────────────────┘
+                         │
+                         ▼
+               {SCORE > 30 ?}
+                /         \
+             YES           NO
+              /             \
+             ▼               ▼
+        [BUY/SELL]        [HOLD]
+             │
+             ▼
+     ┌───────────────┐
+     │risk_manager.py│
+     │ - ATR Stop    │
+     │ - 2% Risk     │
+     │ - Position Sz │
+     └───────┬───────┘
+             │
+             ▼
+   [FINAL TRADE SIGNAL: Qty, Entry, SL, TP]
+
+
+==========================================================================================
+                          SPLIT EXECUTION PATHS
+==========================================================================================
+
+PATH A: LIVE TERMINAL (python main.py)
+──────────────────────────────────────────────────────────────────────────────────────────
+  [FINAL TRADE SIGNAL]
+                                   │
+                                   ▼
+                          dashboard.py (Bloomberg UI)
+                                   │
+                                   ▼
+                          [Live Actionable Alerts on Screen]
+
+
+PATH B: BACKTESTER (python backtester.py)
+──────────────────────────────────────────────────────────────────────────────────────────
+  Loops through 1250 historical days per stock
+             │
+             ▼
+  Uses same Engine Logic to generate historical signals
+             │
+             ▼
+  Simulates fills at Close Price (Applies 0.1% Commission)
+             │
+             ▼
+  Manages Trailing Stops vs Fixed Take Profits
+             │
+             ▼
+  Records Trade Result (Win/Loss, R-Multiple)
+             │
+             ▼
+  [Outputs: Win Rate, Profit Factor, Expectancy, Max Drawdown]

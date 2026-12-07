@@ -1,0 +1,4 @@
+{
+  "_readme": "Fill 'holidays' with YYYY-MM-DD strings from the official NSE holiday list.",
+  "holidays": []
+}
