@@ -80,9 +80,10 @@ def _signal_record(symbol, price, sig, ml, dcf, sm, vol, statuses, pos):
         "upside_to_dcf": ((dcf.get("intrinsic_value") / price) - 1) if dcf_applicable and dcf.get("intrinsic_value") and price > 0 else None,
         "margin_of_safety": dcf.get("margin_of_safety") if dcf else None,
         "ml_dir": ml.get("direction", "HOLD"), "ml_conf": ml.get("confidence", 0), "ml_status": statuses["ml"],
-        "rsi": ml.get("rsi"), "sm": sm, "rvol": vol.get("rvol", 1.0), "vol_status": vol.get("status", "Unavailable"),
+        "rsi": ml.get("rsi"), "sm": sm, "volume": vol.get("volume"), "rvol": vol.get("rvol"), "vol_status": vol.get("status", "Unavailable"),
         "exit_rule": "TRAIL" if (sig["action"] == "BUY" and dcf.get("status") == "Undervalued") or (sig["action"] == "SELL" and dcf.get("status") == "Overvalued") else "FIXED 5D/2.5R",
-        "entry_type": None, "entry_price": None, "exit_level": None, "stop_loss": None,
+        "entry_type": None, "entry_price": None, "exit_level": pos.get("take_profit"), "stop_loss": pos.get("stop_loss"),
+        "risk_distance": pos.get("risk_distance"), "trailing_stop_activation": pos.get("trailing_stop_activation"), "trailing_stop": pos.get("trailing_stop"), "take_profit": pos.get("take_profit"),
         "funded": False, "funded_note": None, "unfunded_reason": None, "qty": 0, "allocation": 0,
         "rank": None, "analysis_status": statuses, "coverage": sum(v == "Available" for v in statuses.values()), "partial": any(v not in ("Available", "Not Applicable") for v in statuses.values()), "reason": sig["reason"], "position": pos,
     }
@@ -189,7 +190,7 @@ def main():
         try:
             vol = volume_engine.analyze(df); statuses["volume"] = "Available"
         except Exception:
-            vol = {"rvol": 1.0, "status": "Unavailable", "price_up": None, "volume_score": 0}; statuses["volume"] = "Failed"
+            vol = {"volume": None, "rvol": None, "status": "Unavailable", "price_up": None, "volume_score": 0}; statuses["volume"] = "Failed"
         try:
             tech_rsi = ml.get("rsi", 50); statuses["technical"] = "Available"
         except Exception:
@@ -226,9 +227,9 @@ def main():
             rec["unfunded_reason"] = "Insufficient available capital for one share"
             continue
         alloc = round(qty * cand["current_price"], 2); remaining -= alloc; total_deployed += alloc
-        rec.update({"funded": True, "qty": qty, "allocation": alloc, "entry_type": "MARKET", "entry_price": round(cand["current_price"], 2), "stop_loss": cand["pos"]["stop_loss"], "exit_level": cand["pos"]["take_profit"]})
+        rec.update({"funded": True, "qty": qty, "allocation": alloc, "entry_type": "MARKET", "entry_price": round(cand["current_price"], 2), "stop_loss": cand["pos"]["stop_loss"], "trailing_stop_activation": cand["pos"]["trailing_stop_activation"], "trailing_stop": cand["pos"]["trailing_stop"], "take_profit": cand["pos"]["take_profit"], "exit_level": cand["pos"]["take_profit"]})
         funded[cand["symbol"]] = rec
-        positions.append({"symbol": cand["symbol"], "qty": qty, "alloc": alloc, "cmp": cand["current_price"], "entry": cand["current_price"], "type": "LONG", "entry_type": "MARKET", "entry_price": cand["current_price"], "exit_rule": rec["exit_rule"], "exit_level": rec["exit_level"], "stop_loss": rec["stop_loss"], "strength": rec["strength"]})
+        positions.append({"symbol": cand["symbol"], "qty": qty, "alloc": alloc, "cmp": cand["current_price"], "entry": cand["current_price"], "type": "LONG", "entry_type": "MARKET", "entry_price": cand["current_price"], "exit_rule": rec["exit_rule"], "exit_level": rec["exit_level"], "stop_loss": rec["stop_loss"], "trailing_stop_activation": rec["trailing_stop_activation"], "trailing_stop": rec["trailing_stop"], "take_profit": rec["take_profit"], "strength": rec["strength"]})
     for rank, rec in enumerate(sorted(signals, key=lambda x: (x["strength"], abs(x["raw_score"])), reverse=True), 1):
         rec["rank"] = rank
         if rec["symbol"] in funded: rec.update({"funded": True, "qty": funded[rec["symbol"]]["qty"], "allocation": funded[rec["symbol"]]["allocation"]})

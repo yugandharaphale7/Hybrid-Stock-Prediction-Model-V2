@@ -234,6 +234,7 @@
                 <tr>
                   <th>Symbol</th>
                   <th>Company</th>
+                  <th class="num">Volume</th>
                   <th class="num">RVOL</th>
                   <th>Status</th>
                   <th>Direction</th>
@@ -267,7 +268,7 @@
         </div>
         <div class="panel">
           <div class="panel-hdr">5. MARKET REGIME (-36 TO +33 PTS)</div>
-          <p class="method-txt">Nifty 50 SMA50 vs SMA200 (Trending +12 / Ranging -8), India VIX (&gt;18 High Vol -15 / Low Vol +8), and live market breadth (&gt;60% +13 / &lt;40% -13). Sector (+/-5) is implemented but not active.</p>
+          <p class="method-txt">Nifty 50 SMA50 vs SMA200 (Trending +12 / Ranging -8), India VIX (&gt;18 High Vol -15 / Low Vol +8), and live market breadth (&gt;60% +13 / &lt;40% -13).</p>
         </div>
         <div class="panel">
           <div class="panel-hdr">SIGNAL, EXIT &amp; RISK RULES</div>
@@ -283,7 +284,6 @@
         <ul class="method-list">
           <li><strong>Short-selling in India:</strong> Retail positional shorting in cash equities is restricted in India (intraday MIS or F&amp;O segment required for non-F&amp;O names).</li>
           <li><strong>Overnight gaps:</strong> Stop-loss and limit-trigger assumptions can experience slippage on gap opens.</li>
-          <li><strong>No sector cap:</strong> Strongest-first capital allocation does not enforce sector diversification limits.</li>
           <li><strong>DCF default to Fair Value:</strong> DCF not applicable (negative free cash flow, banks) defaults to Fair Value and gets +12 points.</li>
           <li><strong>LSTM status:</strong> LSTM not yet benchmarked against Random Forest.</li>
           <li><strong>No historical backtest:</strong> The forward predictor extrapolates 5-day prices only.</li>

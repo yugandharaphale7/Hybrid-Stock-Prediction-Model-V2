@@ -25,7 +25,7 @@ class RiskManager:
 
     def calculate_position(self, current_price, signal_strength, df_ohlcv, action="BUY", is_trending=False, available_capital=None, pre_calculated_atr=None):
         if not np.isfinite(current_price) or current_price <= 0 or action not in ("BUY", "SELL"):
-            return {"quantity": 0, "allocation": 0, "stop_loss": 0, "take_profit": 0}
+            return {"quantity": 0, "allocation": 0, "stop_loss": None, "trailing_stop_activation": None, "trailing_stop": None, "take_profit": None, "risk_distance": None}
         available_capital = self.total_capital if available_capital is None else available_capital
         if pre_calculated_atr is None:
             high, low, close = df_ohlcv["High"], df_ohlcv["Low"], df_ohlcv["Close"]
@@ -38,9 +38,18 @@ class RiskManager:
             atr = current_price * 0.02
         distance = max(atr * 1.5, current_price * 0.02)
         stop_loss = current_price - distance if action == "BUY" else current_price + distance
+        trailing_stop_activation = current_price + distance if action == "BUY" else current_price - distance
         take_profit = current_price + distance * 2.5 if action == "BUY" else current_price - distance * 2.5
         raw_qty = int((self.total_capital * self.max_risk_pct / 100) / distance)
         qty = max(1, int(raw_qty * max(0.0, signal_strength))) if raw_qty > 0 else 0
         cap_pct = 0.15 if is_trending and signal_strength >= 0.6 else 0.10 if is_trending and signal_strength >= 0.4 else 0.05
         qty = min(qty, int(self.total_capital * cap_pct / current_price), int(max(0, available_capital) / current_price))
-        return {"quantity": max(0, qty), "allocation": max(0, qty) * current_price, "stop_loss": round(stop_loss, 2), "take_profit": round(take_profit, 2)}
+        return {
+            "quantity": max(0, qty),
+            "allocation": max(0, qty) * current_price,
+            "risk_distance": round(distance, 2),
+            "stop_loss": round(stop_loss, 2),
+            "trailing_stop_activation": round(trailing_stop_activation, 2),
+            "trailing_stop": None,
+            "take_profit": round(take_profit, 2),
+        }

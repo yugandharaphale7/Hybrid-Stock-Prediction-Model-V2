@@ -129,6 +129,10 @@ class _RecommendationsBody:
             action = rec.get("action", "")
             act_style = "bold green" if action == "BUY" else "bold red" if action == "SELL" else "yellow"
             entry_type, entry_price, exit_rule, exit_level = _parse_legacy_trigger(rec)
+            if exit_rule == "TRAIL":
+                exit_level = rec.get("trailing_stop_activation", exit_level)
+            else:
+                exit_level = rec.get("take_profit", exit_level)
 
             if ultra_narrow:
                 e_lbl = "LMT" if entry_type == "LIMIT" else "MKT"
@@ -150,7 +154,8 @@ class _RecommendationsBody:
                     exit_str = f"FIXED TP {_fmt_inr(exit_level, self.cur)}"
                     exit_style = "yellow"
 
-            sl_val = float(rec.get("stop_loss", rec.get("sl", 0)) or 0)
+            sl_raw = rec.get("stop_loss", rec.get("sl"))
+            sl_val = float(sl_raw) if sl_raw is not None else None
             strength = float(rec.get("strength", rec.get("score", 0)) or 0)
 
             table.add_row(
@@ -160,7 +165,7 @@ class _RecommendationsBody:
                 f"{int(rec.get('qty', 0)):,}",
                 entry_str,
                 Text(exit_str, style=exit_style),
-                Text(_fmt_inr(sl_val, self.cur), style="red"),
+                Text(_fmt_inr(sl_val, self.cur) if sl_val is not None else "N/A", style="red"),
                 Text(f"{strength * 100:.1f}%", style="bold"),
             )
 
@@ -590,9 +595,9 @@ class BloombergTerminal:
             padding=(0, 1),
         )
 
-        top_vol = sorted(data.get("volume_pulse", []), key=lambda x: x.get("rvol", 0), reverse=True)[:10]
+        top_vol = sorted(data.get("volume_pulse", []), key=lambda x: x.get("rvol") if x.get("rvol") is not None else -1, reverse=True)[:10]
         if top_vol:
-            max_rvol = max((float(v.get("rvol", 1.0) or 1.0) for v in top_vol), default=1.0)
+            max_rvol = max((float(v["rvol"]) for v in top_vol if v.get("rvol") is not None), default=1.0)
             if max_rvol <= 0:
                 max_rvol = 1.0
 
@@ -605,15 +610,16 @@ class BloombergTerminal:
                 header_style="bold cyan",
             )
             vol_tbl.add_column("Symbol", no_wrap=True)
+            vol_tbl.add_column("Volume", justify="right", no_wrap=True)
             vol_tbl.add_column("RVOL", justify="right", no_wrap=True)
             vol_tbl.add_column("Bar", no_wrap=True)
             vol_tbl.add_column("Status", no_wrap=True)
 
             for v in top_vol:
-                rvol = float(v.get("rvol", 1.0) or 1.0)
-                status = str(v.get("status", "Normal Volume"))
+                rvol = float(v["rvol"]) if v.get("rvol") is not None else None
+                status = str(v.get("status", "Unavailable"))
                 price_up = v.get("price_up")
-                pct_bar = min(100.0, max(10.0, (rvol / max_rvol) * 100.0))
+                pct_bar = min(100.0, max(10.0, (rvol / max_rvol) * 100.0)) if rvol is not None else 0
 
                 if status == "High Volume" and price_up is True:
                     b_style = "green"
@@ -633,7 +639,8 @@ class BloombergTerminal:
 
                 vol_tbl.add_row(
                     str(v.get("symbol", "")),
-                    f"{rvol:.1f}x",
+                    f"{v.get('volume'):,}" if v.get("volume") is not None else "N/A",
+                    f"{rvol:.1f}x" if rvol is not None else "N/A",
                     _bar_text(pct_bar, 10, bar_on, bar_off, b_style),
                     Text(s_label, style=b_style),
                 )

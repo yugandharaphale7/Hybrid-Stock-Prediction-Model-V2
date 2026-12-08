@@ -33,6 +33,9 @@ const fmtPct = (v, digits = 1) =>
 const fmtScore = (v) =>
   v == null || Number.isNaN(Number(v)) ? "--" : `${(Number(v) * 100).toFixed(1)}%`;
 
+const fmtVolume = (v) =>
+  v == null || Number.isNaN(Number(v)) ? "N/A" : Number(v).toLocaleString("en-IN", { maximumFractionDigits: 0 });
+
 const esc = (s) =>
   String(s ?? "")
     .replace(/&/g, "&amp;")
@@ -292,8 +295,8 @@ function renderOverview() {
       const actCls = r.action === "BUY" ? "green" : "red";
       const exitTxt =
         r.exit_rule === "TRAIL"
-          ? `TRAIL arms ${r.action === "BUY" ? ">" : "<"} ${fmtCur(r.exit_level)}`
-          : `FIXED TP ${fmtCur(r.exit_level)}`;
+          ? `TRAIL arms ${r.action === "BUY" ? ">" : "<"} ${fmtCur(r.trailing_stop_activation)}`
+          : `FIXED TP ${fmtCur(r.take_profit ?? r.exit_level)}`;
       return `<tr data-sym="${esc(r.symbol)}">
         <td class="num dim">${i + 1}</td>
         <td class="${actCls}"><strong>${esc(r.action)}</strong></td>
@@ -463,7 +466,7 @@ function renderSignals() {
         <td class="num">${dcfCell}</td>
         <td class="${mlCls}">${esc(s.ml_dir)} ${((s.ml_conf || 0) * 100).toFixed(0)}%</td>
         <td class="${smCls}">${esc(s.sm)}</td>
-        <td class="num">${Number(s.rvol ?? 1).toFixed(1)}x</td>
+        <td class="num">${s.rvol == null ? "N/A" : `${Number(s.rvol).toFixed(1)}x`}</td>
         <td class="dim">${esc(s.exit_rule)}</td>
         <td class="ctr">${fundedCell}</td>
       </tr>`;
@@ -536,8 +539,9 @@ function renderVolume() {
       return `<tr data-sym="${esc(v.symbol)}">
         <td><span class="sym-link">${esc(v.symbol)}</span></td>
         <td class="dim">${esc(v.company || v.symbol)}</td>
-        <td class="num ${cls}"><strong>${Number(v.rvol).toFixed(1)}x</strong></td>
-        <td class="${cls}">${esc(v.status)}</td>
+        <td class="num">${fmtVolume(v.volume)}</td>
+        <td class="num ${cls}"><strong>${v.rvol == null ? "N/A" : `${Number(v.rvol).toFixed(1)}x`}</strong></td>
+        <td class="${cls}">${esc(v.status || "N/A")}</td>
         <td class="${cls}">${dirTxt}</td>
       </tr>`;
     })
@@ -618,7 +622,6 @@ async function openDetail(symbol) {
     { key: "Regime", val: Number(comp.regime || 0) },
     { key: "SM", val: Number(comp.smart_money || 0) },
     { key: "Vol", val: Number(comp.volume || 0) },
-    { key: "Sec", val: Number(comp.sector || 0) },
   ];
   const segColor = (v) => (v > 0 ? "#00d26a" : v < 0 ? "#ff3b3b" : "#5a6270");
   const totalAbs = parts.reduce((a, p) => a + Math.abs(p.val), 0) || 1;
@@ -650,12 +653,17 @@ async function openDetail(symbol) {
     dcfValHtml = `<strong class="${upside >= 0 ? "green" : "red"}" title="Margin of safety: ${fmtPct(mos)}">${fmtPct(upside)}</strong>`;
   }
 
-  const isFunded = Boolean(sig?.funded || rec || pos);
+  const isFunded = Boolean(sig?.funded || pos?.qty > 0 || rec?.funded);
   const entryType = rec?.entry_type ?? pos?.entry_type ?? sig?.entry_type;
   const entryVal = rec?.entry_price ?? pos?.entry_price ?? sig?.entry_price;
   const slVal = rec?.stop_loss ?? pos?.stop_loss ?? sig?.stop_loss;
-  const exitLvl = rec?.exit_level ?? pos?.exit_level ?? sig?.exit_level;
+  const trailActivation = rec?.trailing_stop_activation ?? pos?.trailing_stop_activation ?? sig?.trailing_stop_activation;
+  const trailingStop = rec?.trailing_stop ?? pos?.trailing_stop ?? sig?.trailing_stop;
+  const takeProfit = rec?.take_profit ?? pos?.take_profit ?? sig?.take_profit ?? rec?.exit_level ?? pos?.exit_level ?? sig?.exit_level;
   const exitRule = rec?.exit_rule ?? pos?.exit_rule ?? sig?.exit_rule;
+  const volumeVal = sig?.volume ?? rec?.volume ?? stock?.volume;
+  const rvolVal = sig?.rvol ?? rec?.rvol ?? stock?.rvol;
+  const volumeStatus = sig?.vol_status ?? rec?.vol_status ?? stock?.vol_status;
   const fundingHtml = sig?.funded
     ? `<strong class="green">FUNDED (qty ${sig.qty})</strong>${sig.funded_note ? ` <span class="tag-na">${esc(sig.funded_note)}</span>` : ""}`
     : `<span class="tag-na">${esc(sig?.unfunded_reason || "Unfunded")}</span>`;
@@ -673,8 +681,13 @@ async function openDetail(symbol) {
     <div class="stat-row"><span class="dim">DCF Bucket</span><strong>${esc(sig?.dcf_status ?? rec?.dcf_status ?? "N/A")}</strong></div>
     <div class="stat-row"><span class="dim">Allocation Status</span><span>${fundingHtml}</span></div>
     <div class="stat-row"><span class="dim">Entry</span><span>${entryHtml}</span></div>
-    <div class="stat-row"><span class="dim">Stop Loss</span><strong class="red">${slVal != null ? fmtCur(slVal) : "--"}</strong></div>
-    <div class="stat-row"><span class="dim">Exit (${esc(exitRule || "--")})</span><strong class="cyan">${exitLvl != null ? fmtCur(exitLvl) : "--"}</strong></div>
+    <div class="stat-row"><span class="dim">Stop Loss</span><strong class="red">${slVal != null ? fmtCur(slVal) : "N/A"}</strong></div>
+    <div class="stat-row"><span class="dim">Volume</span><strong>${fmtVolume(volumeVal)}</strong></div>
+    <div class="stat-row"><span class="dim">Relative Volume</span><strong>${rvolVal != null ? `${Number(rvolVal).toFixed(2)}x` : "N/A"}</strong></div>
+    <div class="stat-row"><span class="dim">Volume Signal</span><strong>${esc(volumeStatus || "N/A")}</strong></div>
+    <div class="stat-row"><span class="dim">Trailing Stop Activation (1R)</span><strong class="cyan">${exitRule === "TRAIL" && trailActivation != null ? fmtCur(trailActivation) : "N/A"}</strong></div>
+    <div class="stat-row"><span class="dim">Trailing Stop</span><strong class="cyan">${trailingStop != null ? fmtCur(trailingStop) : "N/A"}</strong></div>
+    <div class="stat-row"><span class="dim">Take Profit (2.5R)</span><strong class="green">${takeProfit != null ? fmtCur(takeProfit) : "N/A"}</strong></div>
   `;
 
   const candleBox = document.getElementById("detail-candle");
@@ -737,7 +750,8 @@ async function openDetail(symbol) {
   const lineStyle = isFunded ? 0 : 2;
   if (entryVal != null) candles.createPriceLine({ price: Number(entryVal), color: "#00e5ff", lineStyle, lineWidth: 1, title: isFunded ? "ENTRY" : "IF FUNDED" });
   if (slVal != null) candles.createPriceLine({ price: Number(slVal), color: "#ff3b3b", lineStyle, lineWidth: 1, title: "SL" });
-  if (exitLvl != null) candles.createPriceLine({ price: Number(exitLvl), color: "#00d26a", lineStyle, lineWidth: 1, title: exitRule === "TRAIL" ? "TRAIL" : "TP" });
+  if (exitRule === "TRAIL" && trailActivation != null) candles.createPriceLine({ price: Number(trailActivation), color: "#00e5ff", lineStyle, lineWidth: 1, title: "TRAIL 1R" });
+  if (takeProfit != null) candles.createPriceLine({ price: Number(takeProfit), color: "#00d26a", lineStyle, lineWidth: 1, title: "TP 2.5R" });
   cChart.timeScale().fitContent();
 
   const rChart = window.LightweightCharts.createChart(rsiBox, {

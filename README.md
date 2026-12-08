@@ -6,7 +6,7 @@ An end-to-end NSE/BSE quantitative research and trading-signal terminal that com
 
 - **5 Analytical Engines**: DCF Valuation, ML (Random Forest), Smart Money (20-day OBV), Volume Confirmation (RVOL), and Market Regime (Nifty 50 trend, India VIX, live breadth).
 - **Confluence Scoring**: Weighted point system (`-100` to `+100`+) with explicit `BUY` (`> +30`), `SELL` (`< -30`), and `HOLD` thresholds.
-- **Valuation-Based Exits**: `TRAIL arms` (at 1x stop distance) for Undervalued longs and Overvalued shorts; `FIXED TP (5D/2.5R)` for Fair Value setups.
+- **Valuation-Based Exits**: `TRAIL arms` at 1R for Undervalued longs and Overvalued shorts; `FIXED TP (5D/2.5R)` for Fair Value setups. Stop loss, trailing activation, dynamic trailing-stop availability, and take profit are exported separately.
 - **Strongest-First Capital Allocation**: Two-pass portfolio sizing against `TOTAL_CAPITAL` (`₹1,00,000.00` default), funding the highest-conviction signals first.
 - **Rich Terminal UI**: Responsive `rich` dashboard with Indian rupee grouping, market/freshness status, top 10 recommendations, open positions, valuation buckets, indicator snapshot, volume pulse, and risk summary.
 - **Interactive Web Dashboard**: Vanilla HTML/CSS/JS Bloomberg-style terminal with Overview, All Stocks, Signals, Positions, Volume, and Method views; searchable stock details, sortable/filterable signals, CSV export, and TradingView/Chart.js visuals.
@@ -100,7 +100,7 @@ python serve_dashboard.py
 
 ## Methodology Summary
 
-- **Score Weights**: ML (`±35`), DCF (`±25`, Fair Value `+12`), Market Regime (`-36` to `+33`), Smart Money (`±15`), Volume (`±10`), Sector (`±5`, inactive).
+- **Score Weights**: ML (`±35`), DCF (`±25`), Market Regime (`-36` to `+33`), Smart Money (`±15`), and Volume (`±10`).
 - **Signal Thresholds**: `BUY` if `raw_score > +30`, `SELL` if `raw_score < -30`, else `HOLD`.
 - **Exit Rules**: Undervalued `BUY` and Overvalued `SELL` use `TRAIL arms` at `1x` stop distance (the larger of `1.5x ATR` or `2%` of price); Fair Value uses `FIXED TP (5D/2.5R)`.
 - **Risk Rules**: `2.0%` max risk per trade against `TOTAL_CAPITAL`, `5%–15%` max position allocation, funded strongest-first in Pass 2.
@@ -109,7 +109,6 @@ python serve_dashboard.py
 
 - **Short-selling in India**: Retail positional shorting in cash equities is restricted in India (intraday MIS or F&O segment required for non-F&O names).
 - **Overnight gaps**: Stop-loss and limit-trigger assumptions can experience slippage on gap opens.
-- **No sector cap**: Strongest-first capital allocation does not enforce sector diversification limits.
 - **DCF applicability**: DCF not applicable (negative free cash flow, banks, or missing fundamentals) is shown explicitly and contributes no valuation points.
 - **LSTM status**: Random Forest is the active model; an LSTM module exists and `model_comparison.py` can select it, but it has not been benchmarked yet.
 - **No historical backtest**: The forward predictor extrapolates 5-day prices only.

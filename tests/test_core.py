@@ -11,6 +11,8 @@ from dcf_engine import run_dcf_from_local
 from decision_engine import DecisionEngine
 from ml_engine import MLEngine, TARGET_DEFINITION
 from risk_manager import MarketRegime
+from risk_manager import RiskManager
+from volume_engine import VolumeEngine
 from web_export import export_dashboard
 
 
@@ -52,6 +54,34 @@ class CoreRegressionTests(unittest.TestCase):
         self.assertTrue(result["dcf_applicable"])
         self.assertGreater(result["intrinsic_value"], 0)
         self.assertEqual(result["discount_rate"], 0.11)
+
+    def test_volume_returns_actual_volume_and_rvol(self):
+        close = pd.Series(np.linspace(100, 120, 25))
+        volume = pd.Series([1000.0] * 24 + [2000.0])
+        result = VolumeEngine().analyze(pd.DataFrame({"Close": close, "Volume": volume}))
+        self.assertEqual(result["volume"], 2000.0)
+        self.assertGreater(result["rvol"], 1.0)
+        self.assertEqual(result["status"], "High Volume")
+
+    def test_missing_volume_is_unavailable_not_zero_or_neutral(self):
+        result = VolumeEngine().analyze(pd.DataFrame({"Close": [100.0] * 30, "Volume": [np.nan] * 30}))
+        self.assertIsNone(result["volume"])
+        self.assertIsNone(result["rvol"])
+        self.assertEqual(result["status"], "Unavailable")
+
+    def test_sector_is_not_a_decision_component_and_risk_levels_are_distinct(self):
+        signal = DecisionEngine().generate_signal(
+            {"direction": "HOLD", "confidence": 0, "rsi": 50},
+            {"dcf_applicable": False, "status": "Not Applicable"},
+            {"trend": "UNAVAILABLE", "volatility": "UNAVAILABLE", "breadth": None},
+            "Neutral",
+            volume_output=None,
+        )
+        self.assertNotIn("sector", signal["components"])
+        risk = RiskManager(100000).calculate_position(100.0, 0.8, pd.DataFrame({"High": [101.0] * 20, "Low": [99.0] * 20, "Close": [100.0] * 20}), action="BUY")
+        self.assertEqual(risk["trailing_stop_activation"], 103.0)
+        self.assertEqual(risk["take_profit"], 107.5)
+        self.assertIsNone(risk["trailing_stop"])
 
     def test_export_contains_all_signals_and_stocks(self):
         with tempfile.TemporaryDirectory() as tmp:

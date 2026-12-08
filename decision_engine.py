@@ -1,5 +1,5 @@
 class DecisionEngine:
-    def generate_signal(self, ml_output, dcf_output, market_regime, smart_money_output, sector_bias=0, volume_output=None):
+    def generate_signal(self, ml_output, dcf_output, market_regime, smart_money_output, volume_output=None):
         score = 0.0
         reasons = []
 
@@ -46,11 +46,6 @@ class DecisionEngine:
         score += sm_pts
         reasons.append(f"SM:{'Accum' if sm_pts > 0 else 'Distr' if sm_pts < 0 else 'Neutral'}")
 
-        sector_pts = 5.0 if sector_bias > 0 else -5.0 if sector_bias < 0 else 0.0
-        score += sector_pts
-        if sector_pts:
-            reasons.append("Sec:Strong" if sector_pts > 0 else "Sec:Weak")
-
         volume_pts = float((volume_output or {}).get("volume_score", 0) or 0)
         score += volume_pts
         if volume_output:
@@ -70,5 +65,5 @@ class DecisionEngine:
         return {
             "action": action, "strength": strength, "timing": timing,
             "reason": " | ".join(reasons), "raw_score": score,
-            "components": {"ml": ml_pts, "dcf": dcf_pts, "regime": regime_pts, "smart_money": sm_pts, "volume": volume_pts, "sector": sector_pts},
+            "components": {"ml": ml_pts, "dcf": dcf_pts, "regime": regime_pts, "smart_money": sm_pts, "volume": volume_pts},
         }

@@ -27,17 +27,19 @@ class VolumeEngine:
 
     def analyze(self, df):
         try:
-            volume = df['Volume']
-            close = df['Close']
+            if "Volume" not in df or "Close" not in df:
+                return self._unavailable_result()
+            volume = pd.to_numeric(df['Volume'], errors="coerce")
+            close = pd.to_numeric(df['Close'], errors="coerce")
 
             if len(volume) < self.lookback + 1:
-                return self._neutral_result()
+                return self._unavailable_result()
 
             avg_volume = volume.rolling(self.lookback).mean().iloc[-1]
             today_volume = volume.iloc[-1]
 
-            if pd.isna(avg_volume) or avg_volume <= 0:
-                return self._neutral_result()
+            if pd.isna(today_volume) or pd.isna(avg_volume) or avg_volume <= 0:
+                return self._unavailable_result()
 
             rvol = float(today_volume / avg_volume)
 
@@ -65,6 +67,7 @@ class VolumeEngine:
 
             return {
                 'rvol': round(rvol, 2),
+                'volume': float(today_volume),
                 'status': status,
                 'price_up': price_up,
                 'volume_score': volume_score
@@ -73,5 +76,5 @@ class VolumeEngine:
             return self._neutral_result()
 
     @staticmethod
-    def _neutral_result():
-        return {'rvol': 1.0, 'status': 'Normal Volume', 'price_up': None, 'volume_score': 0}
+    def _unavailable_result():
+        return {'volume': None, 'rvol': None, 'status': 'Unavailable', 'price_up': None, 'volume_score': 0}
